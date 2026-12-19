@@ -2,16 +2,88 @@
 
 | Campo | Valor |
 | --- | --- |
-| Status | Proposta |
+| Status | Proposta — desenvolvimento local; provedor cloud adiado |
 | Data | 2026-12-18 |
+| Última atualização | 2026-12-19 |
 | Issue | [#17 — Definir estratégia de hospedagem e provedor de nuvem](https://github.com/NaBuchholz/reveste-app/issues/17) |
 | Identificador da ADR | A definir na [issue #14](https://github.com/NaBuchholz/reveste-app/issues/14) |
 
 ## Contexto
 
-O ReVeste é um projeto de portfólio, desenvolvido por quatro pessoas, com uma responsável por DevOps. O aplicativo Android (React Native/Expo) será distribuído separadamente da API ASP.NET Core. A infraestrutura deve permitir Docker, GitHub Actions, Terraform, PostgreSQL, armazenamento de imagens e observabilidade, com desembolso mensal de **R$ 0** durante o MVP.
+O ReVeste é um projeto de portfólio desenvolvido por quatro pessoas, com uma responsável por DevOps. O aplicativo Android (React Native/Expo) e a API ASP.NET Core são aplicações distintas. Precisamos permitir que a equipe desenvolva, integre e teste o MVP sem depender de uma infraestrutura cloud contratada.
 
-Aceitamos cold start e indisponibilidade temporária típica de uma demonstração. Priorizamos serviços gerenciados, simplicidade operacional, aprendizado em cloud, portabilidade e controle de custos. Há possibilidade de benefício estudantil, ainda a confirmar na assinatura.
+O orçamento mensal disponível é **R$ 0**. Não foi possível obter acesso ao Azure for Students neste momento. Embora Azure, AWS e GCP tenham sido avaliados, não há garantia de que os benefícios promocionais estejam disponíveis nem de que cubram todos os custos.
+
+## Alternativas consideradas
+
+| Alternativa | Benefícios | Limitações |
+| --- | --- | --- |
+| Desenvolvimento local com Docker Compose | Sem contratação de cloud; ambiente reproduzível e autonomia da equipe | Cada integrante executa seu ambiente; sem API pública compartilhada |
+| Azure Container Apps + PostgreSQL | Execução sob demanda, menor carga operacional e benefícios estudantis quando elegível | Depende de acesso à assinatura e orçamento pós-benefícios |
+| AWS ECS + Fargate + RDS | Aprendizado de redes, IAM e containers gerenciados | Maior custo e complexidade na arquitetura analisada |
+| GCP Cloud Run + Cloud SQL | Execução sob demanda e franquias recorrentes | Cloud SQL recorrente pago; créditos temporários |
+
+Os critérios são custo, elegibilidade a benefícios, facilidade operacional, compatibilidade com ASP.NET Core e PostgreSQL, automação CI/CD, portabilidade e aprendizado de DevOps. A comparação detalhada e os custos de cloud permanecem no apêndice.
+
+## Decisão
+
+### Fase 1 — Desenvolvimento e testes locais
+
+Adotar infraestrutura local containerizada, sem provisionar recursos em nuvem nem depender de uma assinatura paga.
+
+| Componente | Estratégia inicial |
+| --- | --- |
+| Aplicativo | React Native + Expo, executado em emulador ou dispositivo Android |
+| API | ASP.NET Core em imagem Docker |
+| Banco de dados | PostgreSQL em container, com volume persistente |
+| Ambiente local | Docker Compose, com configuração via variáveis de ambiente |
+| Registry | GitHub Container Registry (GHCR) |
+| Automação | GitHub Actions |
+| Armazenamento de imagens | Implementação local ou emulador de armazenamento, a definir quando o upload for implementado |
+| Observabilidade | Logs estruturados da aplicação, logs dos containers e health check |
+
+O ambiente poderá ser iniciado com `docker compose up -d`, após a implementação do Compose e sua documentação. A API e o PostgreSQL deverão comunicar-se pela rede do Compose; o banco não precisa ser exposto à internet. Usar dados fictícios para desenvolvimento e QA, configuração por ambiente e credenciais locais não versionadas.
+
+**Pipeline de backend:** restaurar dependências, compilar, executar testes, construir a imagem Docker e publicar imagens versionadas no GHCR a partir de branches/eventos autorizados. A publicação da imagem não é um deploy.
+
+**Pipeline de mobile:** instalar dependências, executar lint e testes, gerar um APK de teste instalável, autônomo e assinado para distribuição interna, e disponibilizá-lo como artefato do GitHub Actions. Não é necessário publicar na Google Play nesta fase. Configurar a URL da API para o ambiente de teste; no emulador Android, `10.0.2.2` referencia a máquina hospedeira. No dispositivo físico, utilizar o endereço da máquina que executa a API na mesma rede ou outro ambiente de teste autorizado. HTTP local deve ser limitado ao build de desenvolvimento; não incluir segredos no aplicativo.
+
+A equipe de QA deverá executar seu próprio backend local, ou ter acesso autorizado a um backend de teste. Um APK não contém nem disponibiliza a API.
+
+### Fase 2 — Publicação do MVP
+
+**Adiar formalmente a escolha definitiva do provedor de nuvem** e o provisionamento até a preparação da publicação do MVP. Azure permanece como candidato preferencial da pesquisa inicial, condicionado à viabilidade financeira e à confirmação dos benefícios; AWS e GCP continuam alternativas.
+
+Nessa fase, reavaliar os custos e condições vigentes, provisionar a infraestrutura escolhida com Terraform, configurar CD, segurança, armazenamento persistente, observabilidade e backups, além de gerar o AAB para eventual publicação no Google Play.
+
+A decisão deverá ser revisada antes de contratar serviços pagos, disponibilizar uma API pública ou receber dados de usuárias reais. Se o orçamento continuar indisponível, manter a execução local e documentar a necessidade de uma estratégia de publicação alternativa.
+
+## Justificativa
+
+A estratégia local elimina o bloqueio causado pelo acesso indisponível ao benefício estudantil e permite o desenvolvimento paralelo de backend, mobile e QA. Docker, GHCR e GitHub Actions preservam os objetivos de portfólio de automação, reprodutibilidade, testes e entrega de artefatos.
+
+A separação entre aplicação e infraestrutura facilita uma futura migração para cloud sem comprometer o MVP com um fornecedor antes de validar o orçamento. O uso do Azure é uma preferência técnica de pesquisa, não uma contratação ou escolha definitiva.
+
+## Consequências
+
+### Positivas
+
+- Desenvolvimento imediato, sem contratação de infraestrutura cloud nem dependência de créditos.
+- Ambiente local reproduzível e builds Android disponíveis para QA.
+- Imagens Docker versionadas, testes automatizados e preparação para o futuro CD.
+- Menor carga operacional inicial para a única responsável por DevOps.
+
+### Limitações e riscos
+
+- Não haverá API pública ou ambiente compartilhado disponível continuamente; integrantes e QA precisarão de um backend local acessível.
+- Dados de ambientes locais são independentes; volumes persistentes não substituem backups.
+- Configurações, URLs e credenciais devem ser segregadas por ambiente. Não expor dados reais, chaves ou portas desnecessárias.
+- A futura implantação requer validação de custos (inclusive rede, segredos e tráfego), autorização da equipe, testes de desempenho, segurança e disponibilidade. A equipe deve revisar benefícios e limites antes de provisionar; alertas não garantem bloqueio de cobranças.
+- O uso do GitHub Actions e GHCR deve permanecer dentro das condições gratuitas vigentes. Não há garantia de custo zero após a publicação do MVP.
+
+## Apêndice — Pesquisa de provedores para a fase de publicação
+
+Esta pesquisa foi realizada em 2026-12-18 e **não representa uma infraestrutura contratada**. Os valores devem ser revisados antes do deploy.
 
 ### Cenário de comparação
 
@@ -24,7 +96,7 @@ Hipóteses de planejamento, não medições nem garantias:
 - Tráfego estimado de imagens: 15 GB/mês, sem cache. Logs: 1,2 GB/mês, retenção de 30 dias.
 - Regiões de referência nos EUA; uma implantação de demonstração.
 
-## Alternativas consideradas
+### Serviços e estimativas
 
 | Recurso | Azure (East US) | AWS (us-east-1) | GCP (us-central1) |
 |---|---|---|---|
@@ -56,24 +128,6 @@ Valores em USD, com franquias recorrentes aplicáveis, sem impostos.
 
 **Limitações:** estimativas manuais e preços regionais sujeitos a mudança. O total Azure de US$ 15,59 exibido na sessão da calculadora não foi reconciliado com os componentes; por isso, usamos a soma verificável de US$ 16,23. Não foram dimensionados segredos, tráfego adicional, DNS/domínio, impostos, IA, notificações, estado remoto do Terraform ou ambientes paralelos. Não há garantia de custo zero real. O Cloud SQL possui ainda teste de até 30 dias quando elegível, não equivalente a gratuidade permanente.
 
-## Decisão proposta
-
-Adotar **Azure** para o primeiro ambiente de MVP, condicionado à confirmação da elegibilidade do Azure for Students e das cotas necessárias. Utilizar Container Apps (Consumption, mínimo zero), PostgreSQL Flexible Server B1ms, Blob Storage Hot LRS, GitHub Container Registry (GHCR) e Azure Monitor. Usar GitHub Actions para CI/CD e Terraform para a infraestrutura.
-
-## Justificativa
-
-Menor carga operacional para a responsável de DevOps, aderência ao backend containerizado e melhor horizonte inicial de benefícios estudantis. O GCP permanece alternativa competitiva, sobretudo com Cloud Run, mas o PostgreSQL é pago após o período promocional. A arquitetura ECS/Fargate analisada na AWS acrescenta custos e trabalho de rede. O GHCR favorece portabilidade e integração com o repositório.
-
-Se o benefício não for confirmado ou houver risco de desembolso, adiar o provisionamento e reavaliar a alternativa; não migrar automaticamente para uma assinatura paga.
-
-## Consequências
-
-- Menos administração de servidores, mantendo aprendizado de IaC, CI/CD, IAM, containers e observabilidade.
-- Cold start, ausência de alta disponibilidade e redundância local são trade-offs aceitáveis apenas no ambiente de demonstração.
-- Aplicar armazenamento privado, acesso mínimo, segredos protegidos, backups e teste de restauração; não aceitar perda de dados reais sem plano de recuperação.
-- Configurar alertas de consumo, limites técnicos (réplicas, logs e uploads) e revisar créditos regularmente; alertas de orçamento não garantem bloqueio de cobranças.
-- Reavaliar antes da entrada de usuárias reais, do vencimento do benefício ou do aumento da carga. Planejar região, custo pós-benefício, disponibilidade e recuperação. Nenhum recurso foi provisionado.
-
 ## Referências
 
 Consultadas em 2026-12-18:
@@ -82,4 +136,4 @@ Consultadas em 2026-12-18:
 - [AWS Free Tier](https://aws.amazon.com/free/free-tier-faqs/), [Fargate](https://aws.amazon.com/fargate/pricing/), [ELB](https://aws.amazon.com/elasticloadbalancing/pricing/), [VPC](https://aws.amazon.com/vpc/pricing/), [RDS](https://aws.amazon.com/rds/postgresql/pricing/), [RDS referência db.t4g.micro](https://cloud-credits.org/prices/rds/db-t4g-micro), [RDS gp3 referência](https://clowdey.ai/aws-bill/rds/rds-gp3-storage/), [S3](https://aws.amazon.com/s3/pricing/), [CloudWatch](https://aws.amazon.com/cloudwatch/pricing/).
 - [Google Cloud Free Program](https://docs.cloud.google.com/free/docs/free-cloud-features), [Cloud Run](https://cloud.google.com/run/pricing?hl=pt-br), [Cloud Run CPU](https://docs.cloud.google.com/run/docs/configuring/services/cpu), [Cloud SQL](https://cloud.google.com/sql/pricing?hl=en), [Cloud SQL trial](https://docs.cloud.google.com/sql/docs/postgres/free-trial-instance), [Cloud Storage](https://cloud.google.com/storage/pricing), [Cloud Logging](https://cloud.google.com/products/observability/pricing), [deploy Cloud Run](https://docs.cloud.google.com/run/docs/deploying).
 - [GitHub Container Registry — cobrança](https://docs.github.com/en/billing/concepts/product-billing/github-packages).
-
+- [Expo — geração de APK para testes](https://docs.expo.dev/build-reference/apk/), [GitHub Actions — artefatos](https://docs.github.com/en/actions/tutorials/store-and-share-data), [Android Emulator — endereçamento de rede](https://developer.android.com/studio/run/emulator-networking-address), [Expo — variáveis de ambiente](https://docs.expo.dev/guides/environment-variables/) (consultadas em 2026-12-19).
